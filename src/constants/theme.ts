@@ -24,6 +24,13 @@ export const Colors = {
   },
 } as const;
 
+export const Accent = '#B5F23D';
+export const DangerColor = '#FF4D4D';
+export const SuccessColor = '#22C55E';
+export const AppBackground = '#0D0D0F';
+export const CardBackground = '#1A1A1E';
+export const CardBorder = '#2A2A30';
+
 export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
 
 export const Fonts = Platform.select({
