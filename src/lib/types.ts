@@ -152,7 +152,8 @@ export interface Budget {
 export type ConversationType = 'direct' | 'group';
 export type ParticipantRole = 'owner' | 'member';
 export type InvitationStatus = 'invited' | 'active' | 'left';
-export type MessageType = 'text' | 'poll' | 'system';
+export type MessageType = 'text' | 'poll' | 'system' | 'attachment' | 'share';
+export type ShareableType = 'contribution_group' | 'project';
 
 export interface ParticipantUserSummary {
   id: string;
@@ -211,6 +212,26 @@ export interface Poll {
   created_at: string;
 }
 
+export interface MessageAttachment {
+  kind: 'image' | 'document';
+  url: string;
+  filename: string | null;
+  mime: string | null;
+  size: number | null;
+}
+
+export interface MessageShare {
+  shareable_type: ShareableType;
+  shareable_id: string;
+  organisation_id: string;
+  name: string;
+  type_label?: string | null;
+  amount?: number | null;
+  currency?: string | null;
+  period_label?: string | null;
+  target_amount?: number | null;
+}
+
 export interface ChatMessage {
   id: string;
   conversation_id: string;
@@ -220,6 +241,8 @@ export interface ChatMessage {
   type_label: string;
   body: string | null;
   poll: Poll | null;
+  attachment: MessageAttachment | null;
+  share: MessageShare | null;
   metadata: Record<string, unknown> | null;
   reactions: MessageReactionSummary[];
   edited_at: string | null;

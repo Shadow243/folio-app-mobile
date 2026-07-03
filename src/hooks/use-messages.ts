@@ -1,7 +1,7 @@
 import { InfiniteData, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '@/lib/api';
-import { ChatMessage } from '@/lib/types';
+import { ChatMessage, ShareableType } from '@/lib/types';
 import { useAuthStore } from '@/store/auth.store';
 
 const PAGE_SIZE = 30;
@@ -45,19 +45,40 @@ interface SendPollPayload {
   };
 }
 
+interface SendAttachmentPayload {
+  type: 'attachment';
+  attachment: {
+    kind: 'image' | 'document';
+    /** Data-URI base64 (ex: "data:image/jpeg;base64,...") */
+    data: string;
+    filename: string;
+  };
+}
+
+interface SendSharePayload {
+  type: 'share';
+  share: {
+    shareable_type: ShareableType;
+    shareable_id: string;
+  };
+}
+
+type SendMessagePayload = SendTextPayload | SendPollPayload | SendAttachmentPayload | SendSharePayload;
+
 export function useSendMessage(conversationId: string) {
   const qc = useQueryClient();
   const me = useAuthStore((s) => s.user);
 
   return useMutation({
-    mutationFn: async (payload: SendTextPayload | SendPollPayload) => {
+    mutationFn: async (payload: SendMessagePayload) => {
       const { data } = await api.post(`/v1/conversations/${conversationId}/messages`, payload);
       return data as ChatMessage;
     },
     onMutate: async (payload) => {
-      // Sondages : pas d'aperçu optimiste fiable (options/décompte construits côté serveur),
-      // on se contente de l'aller-retour réseau normal pour ce cas.
-      if ('type' in payload && payload.type === 'poll') {
+      // Sondages / pièces jointes / partages : pas d'aperçu optimiste fiable (données
+      // construites côté serveur, ou upload potentiellement long), on se contente de
+      // l'aller-retour réseau normal pour ces cas.
+      if ('type' in payload && payload.type !== undefined) {
         return {};
       }
 
