@@ -20,6 +20,7 @@ export function useConversations() {
       return extractList<Conversation>(data);
     },
     refetchInterval: 30_000,
+    staleTime: 0,
   });
 }
 
@@ -31,6 +32,7 @@ export function useConversation(conversationId: string | undefined) {
       return data as Conversation;
     },
     enabled: !!conversationId,
+    staleTime: 0,
   });
 }
 

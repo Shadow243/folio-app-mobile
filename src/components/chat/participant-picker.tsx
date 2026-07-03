@@ -34,7 +34,7 @@ export function ParticipantPicker({ selected, onChange }: ParticipantPickerProps
           {selected.map((user) => (
             <View key={user.id} style={[s.chip, { backgroundColor: C.surface, borderColor: C.border }]}>
               <Avatar name={user.full_name} avatar={user.avatar} size={24} />
-              <ThemedText style={{ fontSize: 13 }}>{user.full_name}</ThemedText>
+              <ThemedText style={{ fontSize: 13, color: C.text }}>{user.full_name}</ThemedText>
               <TouchableOpacity onPress={() => handleRemove(user.id)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
                 <Ionicons name="close" size={14} color={C.textSecondary} />
               </TouchableOpacity>

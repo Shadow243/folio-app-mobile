@@ -43,7 +43,8 @@ export function initEcho(): Echo<'reverb'> | null {
     echoInstance = new Echo({
       broadcaster: 'reverb',
       key: 'xyccdfm0bposdfihbel3',
-      Pusher,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      Pusher: Pusher as any,
       wsHost: REVERB_HOST,
       wsPort: REVERB_PORT,
       wssPort: REVERB_PORT,

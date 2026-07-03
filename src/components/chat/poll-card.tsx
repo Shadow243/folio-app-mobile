@@ -35,7 +35,7 @@ export function PollCard({ poll, isOwner, onVote, onRetractVote, onClose }: Poll
 
   return (
     <View style={[s.card, { backgroundColor: C.background, borderColor: C.border }]}>
-      <ThemedText style={{ fontWeight: '700' }}>📊 {poll.question}</ThemedText>
+      <ThemedText style={{ fontWeight: '700', color: C.text }}>📊 {poll.question}</ThemedText>
 
       <View style={{ gap: 8, marginTop: 8 }}>
         {poll.options.map((option) => {
@@ -53,7 +53,7 @@ export function PollCard({ poll, isOwner, onVote, onRetractVote, onClose }: Poll
                 ]}
               />
               <View style={s.optionContent}>
-                <ThemedText style={{ fontSize: 14 }}>{option.label}</ThemedText>
+                <ThemedText style={{ fontSize: 14, color: C.text }}>{option.label}</ThemedText>
                 <ThemedText style={{ fontSize: 12, color: C.textSecondary }}>
                   {option.votes_count} · {pct}%
                 </ThemedText>

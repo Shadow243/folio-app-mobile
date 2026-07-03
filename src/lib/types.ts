@@ -224,6 +224,8 @@ export interface ChatMessage {
   reactions: MessageReactionSummary[];
   edited_at: string | null;
   created_at: string;
+  /** Vrai uniquement côté client, tant que l'envoi optimiste n'a pas été confirmé par le serveur. */
+  pending?: boolean;
 }
 
 export interface Conversation {

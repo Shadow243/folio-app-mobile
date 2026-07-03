@@ -31,6 +31,11 @@ export function useConversationChannel(conversationId: string | undefined) {
     channel.listen('.message.sent', (message: ChatMessage) => {
       qc.setQueryData<MessagesData>(['messages', conversationId], (old) => {
         if (!old) return old;
+        // Éviter le doublon avec le message optimiste déjà réconcilié par useSendMessage
+        // quand c'est moi l'expéditeur.
+        if (old.pages.some((page) => page.some((m) => m.id === message.id))) {
+          return old;
+        }
         const pages = [...old.pages];
         pages[0] = [...pages[0], message];
         return { ...old, pages };

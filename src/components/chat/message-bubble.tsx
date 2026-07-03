@@ -43,6 +43,7 @@ export function MessageBubble({ message, isMine, onReact, onUnreact, children }:
           isMine
             ? { backgroundColor: C.accent, borderBottomRightRadius: 4 }
             : { backgroundColor: C.surface, borderColor: C.border, borderWidth: 1, borderBottomLeftRadius: 4 },
+          message.pending && { opacity: 0.55 },
         ]}>
         {children ?? <ThemedText style={{ color: isMine ? C.accentFg : C.text }}>{message.body}</ThemedText>}
       </Pressable>
@@ -57,7 +58,7 @@ export function MessageBubble({ message, isMine, onReact, onUnreact, children }:
                 s.reactionChip,
                 { backgroundColor: C.surface, borderColor: r.reacted_by_me ? C.accent : C.border },
               ]}>
-              <ThemedText style={{ fontSize: 12 }}>
+              <ThemedText style={{ fontSize: 12, color: C.text }}>
                 {r.emoji} {r.count}
               </ThemedText>
             </Pressable>

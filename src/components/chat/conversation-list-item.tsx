@@ -39,7 +39,7 @@ export function ConversationListItem({ conversation, onPress }: ConversationList
       <Avatar name={title} avatar={avatar} size={48} />
       <View style={{ flex: 1 }}>
         <View style={s.headerRow}>
-          <ThemedText style={{ fontWeight: '700', fontSize: 15 }} numberOfLines={1}>
+          <ThemedText style={{ fontWeight: '700', fontSize: 15, color: C.text }} numberOfLines={1}>
             {title}
           </ThemedText>
           {(conversation.contribution_group || conversation.project) && (

@@ -1,9 +1,12 @@
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { InfiniteData, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '@/lib/api';
 import { ChatMessage } from '@/lib/types';
+import { useAuthStore } from '@/store/auth.store';
 
 const PAGE_SIZE = 30;
+
+type MessagesData = InfiniteData<ChatMessage[], string | undefined>;
 
 export function useMessages(conversationId: string | undefined) {
   return useInfiniteQuery({
@@ -17,6 +20,9 @@ export function useMessages(conversationId: string | undefined) {
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => (lastPage.length > 0 ? lastPage[0].id : undefined),
     enabled: !!conversationId,
+    // Toujours revérifier à l'ouverture de l'écran : le canal temps réel ne couvre que
+    // les messages arrivés pendant qu'il était monté, pas ceux manqués entre-temps.
+    staleTime: 0,
   });
 }
 
@@ -41,13 +47,69 @@ interface SendPollPayload {
 
 export function useSendMessage(conversationId: string) {
   const qc = useQueryClient();
+  const me = useAuthStore((s) => s.user);
+
   return useMutation({
     mutationFn: async (payload: SendTextPayload | SendPollPayload) => {
       const { data } = await api.post(`/v1/conversations/${conversationId}/messages`, payload);
       return data as ChatMessage;
     },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['messages', conversationId] });
+    onMutate: async (payload) => {
+      // Sondages : pas d'aperçu optimiste fiable (options/décompte construits côté serveur),
+      // on se contente de l'aller-retour réseau normal pour ce cas.
+      if ('type' in payload && payload.type === 'poll') {
+        return {};
+      }
+
+      await qc.cancelQueries({ queryKey: ['messages', conversationId] });
+      const previous = qc.getQueryData<MessagesData>(['messages', conversationId]);
+      const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+      const optimisticMessage: ChatMessage = {
+        id: tempId,
+        conversation_id: conversationId,
+        sender_id: me?.id ?? '',
+        sender: me ? { id: me.id, full_name: me.full_name, avatar: me.avatar } : undefined,
+        type: 'text',
+        type_label: 'Texte',
+        body: (payload as SendTextPayload).body,
+        poll: null,
+        metadata: null,
+        reactions: [],
+        edited_at: null,
+        created_at: new Date().toISOString(),
+        pending: true,
+      };
+
+      qc.setQueryData<MessagesData>(['messages', conversationId], (old) => {
+        if (!old) return { pages: [[optimisticMessage]], pageParams: [undefined] };
+        const pages = [...old.pages];
+        pages[0] = [...pages[0], optimisticMessage];
+        return { ...old, pages };
+      });
+
+      return { previous, tempId };
+    },
+    onError: (_err, _payload, context) => {
+      if (context?.previous) {
+        qc.setQueryData(['messages', conversationId], context.previous);
+      }
+    },
+    onSuccess: (data, _payload, context) => {
+      qc.setQueryData<MessagesData>(['messages', conversationId], (old) => {
+        if (!old) return old;
+        const tempId = context?.tempId;
+        if (!tempId) {
+          // Sondage : simplement ajouter le message reçu à la dernière page.
+          const pages = [...old.pages];
+          pages[0] = [...pages[0], data];
+          return { ...old, pages };
+        }
+        return {
+          ...old,
+          pages: old.pages.map((page) => page.map((m) => (m.id === tempId ? data : m))),
+        };
+      });
       qc.invalidateQueries({ queryKey: ['conversations'] });
     },
   });
