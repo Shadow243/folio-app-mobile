@@ -1,6 +1,8 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
-import * as FileSystem from 'expo-file-system';
+// API historique (readAsStringAsync) : la nouvelle API expo-file-system (classes File/Directory)
+// n'expose pas de conversion base64 directe, contrairement à ce sous-chemin de compatibilité.
+import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
 import { ReactNode, useEffect } from 'react';
 import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Platform, View } from 'react-native';
@@ -101,7 +103,7 @@ export default function ConversationScreen() {
     const asset = result.assets[0];
 
     try {
-      const base64 = await FileSystem.readAsStringAsync(asset.uri, { encoding: FileSystem.EncodingType.Base64 });
+      const base64 = await FileSystem.readAsStringAsync(asset.uri, { encoding: 'base64' });
       const mime = asset.mimeType ?? 'application/octet-stream';
 
       sendMessage.mutate({
