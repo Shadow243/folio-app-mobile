@@ -30,8 +30,12 @@ export function ConversationListItem({ conversation, onPress }: ConversationList
   const lastMessage = conversation.last_message;
   const preview = lastMessage
     ? lastMessage.type === 'poll'
-      ? `📊 ${lastMessage.poll?.question ?? 'Sondage'}`
-      : (lastMessage.body ?? '')
+      ? `${lastMessage.poll?.question ?? 'Sondage'}`
+      : lastMessage.type === 'attachment'
+        ? (lastMessage.attachment?.kind === 'image' ? '📷 Photo' : `📎 ${lastMessage.attachment?.filename ?? 'Document'}`)
+        : lastMessage.type === 'share'
+          ? `🔗 ${lastMessage.share?.name ?? 'Partage'}`
+          : (lastMessage.body ?? '')
     : 'Aucun message';
 
   return (
