@@ -2,18 +2,23 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 
+import { AttachmentMenu } from '@/components/chat/attachment-menu';
 import { Spacing } from '@/constants/theme';
 import { useColors } from '@/hooks/use-colors';
 
 interface ChatInputBarProps {
   onSend: (body: string) => void;
+  onPickImage: () => void;
+  onPickDocument: () => void;
   onCreatePoll: () => void;
+  onShare: () => void;
   sending?: boolean;
 }
 
-export function ChatInputBar({ onSend, onCreatePoll, sending }: ChatInputBarProps) {
+export function ChatInputBar({ onSend, onPickImage, onPickDocument, onCreatePoll, onShare, sending }: ChatInputBarProps) {
   const C = useColors();
   const [text, setText] = useState('');
+  const [menuVisible, setMenuVisible] = useState(false);
 
   function handleSend() {
     const trimmed = text.trim();
@@ -24,8 +29,8 @@ export function ChatInputBar({ onSend, onCreatePoll, sending }: ChatInputBarProp
 
   return (
     <View style={[s.row, { backgroundColor: C.surface, borderTopColor: C.border }]}>
-      <TouchableOpacity onPress={onCreatePoll} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-        <Ionicons name="bar-chart-outline" size={24} color={C.textSecondary} />
+      <TouchableOpacity onPress={() => setMenuVisible(true)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+        <Ionicons name="add-circle-outline" size={28} color={C.accent} />
       </TouchableOpacity>
 
       <TextInput
@@ -44,6 +49,15 @@ export function ChatInputBar({ onSend, onCreatePoll, sending }: ChatInputBarProp
         style={[s.sendButton, { backgroundColor: text.trim() ? C.accent : C.border }]}>
         <Ionicons name="arrow-up" size={20} color={text.trim() ? C.accentFg : C.textSecondary} />
       </TouchableOpacity>
+
+      <AttachmentMenu
+        visible={menuVisible}
+        onClose={() => setMenuVisible(false)}
+        onPickImage={onPickImage}
+        onPickDocument={onPickDocument}
+        onCreatePoll={onCreatePoll}
+        onShare={onShare}
+      />
     </View>
   );
 }
