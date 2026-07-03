@@ -59,6 +59,18 @@ export default function AppLayout() {
         }}
       />
       <Stack.Screen
+        name="conversation/share"
+        options={{
+          headerShown: true,
+          title: 'Partager',
+          headerStyle: { backgroundColor: C.background },
+          headerTintColor: C.text,
+          headerShadowVisible: false,
+          headerBackTitle: 'Retour',
+          animation: 'slide_from_right',
+        }}
+      />
+      <Stack.Screen
         name="loan-detail"
         options={{
           headerShown: true,

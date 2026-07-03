@@ -1,13 +1,17 @@
-import { Ionicons } from '@expo/vector-icons';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect } from 'react';
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Platform, TouchableOpacity, View } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system';
+import * as ImagePicker from 'expo-image-picker';
+import { ReactNode, useEffect } from 'react';
+import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
+import { AttachmentBubble } from '@/components/chat/attachment-bubble';
 import { ChatInputBar } from '@/components/chat/chat-input-bar';
 import { MessageBubble } from '@/components/chat/message-bubble';
 import { PollCard } from '@/components/chat/poll-card';
+import { ShareCard } from '@/components/chat/share-card';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useColors } from '@/hooks/use-colors';
@@ -15,6 +19,7 @@ import { useConversation, useMarkConversationRead } from '@/hooks/use-conversati
 import { useConversationChannel } from '@/hooks/use-conversation-channel';
 import { flattenMessagePages, useMessages, useReactToMessage, useSendMessage, useUnreactToMessage } from '@/hooks/use-messages';
 import { useCastVote, useClosePoll, useRetractVote } from '@/hooks/use-polls';
+import { getErrorMessage } from '@/lib/api';
 import { ChatMessage } from '@/lib/types';
 import { useAuthStore } from '@/store/auth.store';
 
@@ -65,12 +70,68 @@ export default function ConversationScreen() {
     && otherActiveParticipants.length > 0
     && otherActiveParticipants.every((p) => p.last_read_at && new Date(p.last_read_at) >= new Date(lastMineMessage.created_at));
 
+  async function handlePickImage() {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) return;
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 0.6,
+      base64: true,
+    });
+    if (result.canceled || !result.assets[0]?.base64) return;
+
+    const asset = result.assets[0];
+    const mime = asset.mimeType ?? 'image/jpeg';
+
+    sendMessage.mutate({
+      type: 'attachment',
+      attachment: {
+        kind: 'image',
+        data: `data:${mime};base64,${asset.base64}`,
+        filename: asset.fileName ?? 'photo.jpg',
+      },
+    });
+  }
+
+  async function handlePickDocument() {
+    const result = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true });
+    if (result.canceled || !result.assets[0]) return;
+
+    const asset = result.assets[0];
+
+    try {
+      const base64 = await FileSystem.readAsStringAsync(asset.uri, { encoding: FileSystem.EncodingType.Base64 });
+      const mime = asset.mimeType ?? 'application/octet-stream';
+
+      sendMessage.mutate({
+        type: 'attachment',
+        attachment: {
+          kind: 'document',
+          data: `data:${mime};base64,${base64}`,
+          filename: asset.name,
+        },
+      });
+    } catch (e) {
+      Alert.alert('Erreur', getErrorMessage(e));
+    }
+  }
+
+  function handleShare() {
+    router.push({ pathname: '/(app)/conversation/share', params: { conversationId: id } });
+  }
+
+  function handleCreatePoll() {
+    router.push({ pathname: '/(app)/conversation/create-poll', params: { conversationId: id } });
+  }
+
   function renderMessage({ item }: { item: ChatMessage }) {
     const isMine = item.sender_id === myId;
     const isLastMine = item.id === lastMineMessage?.id;
 
-    const bubble = item.type === 'poll' && item.poll ? (
-      <MessageBubble message={item} isMine={isMine} onReact={(emoji) => reactTo.mutate({ messageId: item.id, emoji })} onUnreact={() => unreactTo.mutate(item.id)}>
+    let content: ReactNode;
+    if (item.type === 'poll' && item.poll) {
+      content = (
         <PollCard
           poll={item.poll}
           isOwner={item.poll.created_by === myId}
@@ -78,14 +139,21 @@ export default function ConversationScreen() {
           onRetractVote={() => retractVote.mutate(item.id)}
           onClose={() => closePoll.mutate(item.id)}
         />
-      </MessageBubble>
-    ) : (
+      );
+    } else if (item.type === 'attachment' && item.attachment) {
+      content = <AttachmentBubble attachment={item.attachment} />;
+    } else if (item.type === 'share' && item.share) {
+      content = <ShareCard share={item.share} />;
+    }
+
+    const bubble = (
       <MessageBubble
         message={item}
         isMine={isMine}
         onReact={(emoji) => reactTo.mutate({ messageId: item.id, emoji })}
-        onUnreact={() => unreactTo.mutate(item.id)}
-      />
+        onUnreact={() => unreactTo.mutate(item.id)}>
+        {content}
+      </MessageBubble>
     );
 
     if (!isLastMine) {
@@ -114,13 +182,6 @@ export default function ConversationScreen() {
               </ThemedText>
             </View>
           ),
-          headerRight: () => (
-            <TouchableOpacity
-              onPress={() => router.push({ pathname: '/(app)/conversation/create-poll', params: { conversationId: id } })}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <Ionicons name="bar-chart-outline" size={22} color={C.text} />
-            </TouchableOpacity>
-          ),
         }}
       />
 
@@ -146,7 +207,10 @@ export default function ConversationScreen() {
         <ChatInputBar
           sending={sendMessage.isPending}
           onSend={(body) => sendMessage.mutate({ body })}
-          onCreatePoll={() => router.push({ pathname: '/(app)/conversation/create-poll', params: { conversationId: id } })}
+          onPickImage={handlePickImage}
+          onPickDocument={handlePickDocument}
+          onCreatePoll={handleCreatePoll}
+          onShare={handleShare}
         />
       </KeyboardAvoidingView>
     </View>
