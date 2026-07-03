@@ -37,7 +37,10 @@ export function AttachmentMenu({ visible, onClose, onPickImage, onPickDocument, 
               activeOpacity={0.7}
               onPress={() => {
                 onClose();
-                opt.onPress();
+                // Laisser l'animation de fermeture du Modal se terminer avant de présenter un
+                // second Modal natif (image/document picker) : les présenter en même temps
+                // fait planter le picker natif sur certaines plateformes.
+                setTimeout(opt.onPress, 300);
               }}>
               <View style={[s.iconWrap, { backgroundColor: C.accent + '15' }]}>
                 <Ionicons name={opt.icon} size={20} color={C.accent} />

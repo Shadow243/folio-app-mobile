@@ -4,7 +4,7 @@ import * as DocumentPicker from 'expo-document-picker';
 // n'expose pas de conversion base64 directe, contrairement à ce sous-chemin de compatibilité.
 import * as FileSystem from 'expo-file-system/legacy';
 import * as ImagePicker from 'expo-image-picker';
-import { ReactNode, useEffect } from 'react';
+import { ReactNode, useEffect, useRef } from 'react';
 import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -30,6 +30,7 @@ export default function ConversationScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const myId = useAuthStore((s) => s.user?.id);
+  const isPickingRef = useRef(false);
 
   const { data: conversation } = useConversation(id);
   const messages = useMessages(id);
@@ -73,36 +74,47 @@ export default function ConversationScreen() {
     && otherActiveParticipants.every((p) => p.last_read_at && new Date(p.last_read_at) >= new Date(lastMineMessage.created_at));
 
   async function handlePickImage() {
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) return;
+    // Empêche un double-tap (ou un double montage de l'AttachmentMenu) de lancer deux
+    // sélecteurs natifs en parallèle, ce qui fait planter le module natif sous-jacent.
+    if (isPickingRef.current) return;
+    isPickingRef.current = true;
 
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      quality: 0.6,
-      base64: true,
-    });
-    if (result.canceled || !result.assets[0]?.base64) return;
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) return;
 
-    const asset = result.assets[0];
-    const mime = asset.mimeType ?? 'image/jpeg';
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.6,
+        base64: true,
+      });
+      if (result.canceled || !result.assets[0]?.base64) return;
 
-    sendMessage.mutate({
-      type: 'attachment',
-      attachment: {
-        kind: 'image',
-        data: `data:${mime};base64,${asset.base64}`,
-        filename: asset.fileName ?? 'photo.jpg',
-      },
-    });
+      const asset = result.assets[0];
+      const mime = asset.mimeType ?? 'image/jpeg';
+
+      sendMessage.mutate({
+        type: 'attachment',
+        attachment: {
+          kind: 'image',
+          data: `data:${mime};base64,${asset.base64}`,
+          filename: asset.fileName ?? 'photo.jpg',
+        },
+      });
+    } finally {
+      isPickingRef.current = false;
+    }
   }
 
   async function handlePickDocument() {
-    const result = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true });
-    if (result.canceled || !result.assets[0]) return;
-
-    const asset = result.assets[0];
+    if (isPickingRef.current) return;
+    isPickingRef.current = true;
 
     try {
+      const result = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true });
+      if (result.canceled || !result.assets[0]) return;
+
+      const asset = result.assets[0];
       const base64 = await FileSystem.readAsStringAsync(asset.uri, { encoding: 'base64' });
       const mime = asset.mimeType ?? 'application/octet-stream';
 
@@ -116,6 +128,8 @@ export default function ConversationScreen() {
       });
     } catch (e) {
       Alert.alert('Erreur', getErrorMessage(e));
+    } finally {
+      isPickingRef.current = false;
     }
   }
 
