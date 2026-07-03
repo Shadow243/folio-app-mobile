@@ -95,6 +95,8 @@ export function useSendMessage(conversationId: string) {
         type_label: 'Texte',
         body: (payload as SendTextPayload).body,
         poll: null,
+        attachment: null,
+        share: null,
         metadata: null,
         reactions: [],
         edited_at: null,
