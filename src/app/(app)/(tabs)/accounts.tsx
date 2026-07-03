@@ -2,15 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  TouchableOpacity,
-  View,
+  Alert, Modal, RefreshControl, ScrollView, StyleSheet,
+  TouchableOpacity, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -18,83 +11,198 @@ import { AuthButton, AuthInput } from '@/components/auth/auth-input';
 import { ModalView } from '@/components/modal-view';
 import { Skeleton } from '@/components/skeleton';
 import { ThemedText } from '@/components/themed-text';
-import { BottomTabInset, Spacing } from '@/constants/theme';
-import { useAccounts } from '@/hooks/use-accounts';
+import { Spacing } from '@/constants/theme';
 import { useColors } from '@/hooks/use-colors';
+import { useAccounts, useBalancesByCurrency } from '@/hooks/use-accounts';
 import { useOrganisations } from '@/hooks/use-organisations';
-import { useTranslation } from '@/lib/i18n';
 import { api, getErrorMessage } from '@/lib/api';
 import { Account, AccountType } from '@/lib/types';
 import { useOrgStore } from '@/store/organisation.store';
 
-// â”€â”€â”€ Constants â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Types & constants ────────────────────────────────────────────────────────
 
-const ACCOUNT_TYPES: { value: AccountType; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { value: 'bank',         label: 'Banque',        icon: 'business-outline' },
-  { value: 'mobile_money', label: 'Mobile Money',  icon: 'phone-portrait-outline' },
-  { value: 'cash',         label: 'Caisse',        icon: 'cash-outline' },
+const ACCOUNT_TYPES: { value: AccountType; label: string; icon: keyof typeof Ionicons.glyphMap; group: string }[] = [
+  { value: 'bank',         label: 'Banque',       icon: 'business-outline',       group: 'Bancaire' },
+  { value: 'mobile_money', label: 'Mobile Money', icon: 'phone-portrait-outline', group: 'Mobile' },
+  { value: 'cash',         label: 'Caisse',       icon: 'cash-outline',           group: 'Espèces' },
 ];
+const CURRENCIES    = ['XOF', 'XAF', 'EUR', 'USD', 'GBP'];
+const ACCT_COLORS   = ['#B5F23D', '#3B82F6', '#F59E0B', '#EF4444', '#8B5CF6', '#14B8A6'];
 
-const CURRENCIES = ['XOF', 'XAF', 'EUR', 'USD', 'GBP'];
+function fmt(v: number): string {
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(1)}M`;
+  if (v >= 1_000)     return `${(v / 1_000).toFixed(0)}k`;
+  return v.toLocaleString('fr-FR');
+}
 
-const ACCOUNT_COLORS = ['#B5F23D', '#3B82F6', '#F59E0B', '#EF4444', '#8B5CF6', '#14B8A6'];
+// ─── Net Worth Hero ───────────────────────────────────────────────────────────
 
-// â”€â”€â”€ Account item â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-function AccountItem({ account }: { account: Account }) {
-  const C     = useColors();
-  const color = account.color ?? C.accent;
-  const typeInfo = ACCOUNT_TYPES.find((t) => t.value === account.type);
+function NetWorthHero({ accounts, loading }: { accounts: Account[]; loading: boolean }) {
+  const C        = useColors();
+  const balances = useBalancesByCurrency(accounts);
 
   return (
-    <View style={[s.accountItem, { backgroundColor: C.surface, borderColor: C.border, borderLeftColor: color }]}>
-      <View style={[s.accountItemIcon, { backgroundColor: color + '20' }]}>
-        <Ionicons name={typeInfo?.icon ?? 'wallet-outline'} size={20} color={color} />
+    <View style={[hero.card, { backgroundColor: C.accent }]}>
+      <View style={hero.top}>
+        <View style={{ flex: 1 }}>
+          <ThemedText style={[hero.label, { color: C.accentFg + 'BB' }]}>Patrimoine total</ThemedText>
+          {loading
+            ? <Skeleton width={140} height={34} style={{ marginTop: 6 }} />
+            : balances.length === 0
+            ? <ThemedText style={[hero.amount, { color: C.accentFg }]}>—</ThemedText>
+            : balances.map((b, i) => (
+                <View key={b.currency} style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+                  <ThemedText style={[i === 0 ? hero.amount : hero.amountSm, { color: C.accentFg }]}>
+                    {fmt(b.total / 100)}
+                  </ThemedText>
+                  <ThemedText style={[hero.currency, { color: C.accentFg + 'AA' }]}> {b.currency}</ThemedText>
+                </View>
+              ))
+          }
+        </View>
+        <View style={[hero.badge, { backgroundColor: C.accentFg + '20' }]}>
+          <Ionicons name="wallet-outline" size={22} color={C.accentFg} />
+        </View>
       </View>
-      <View style={s.accountItemInfo}>
-        <ThemedText type="smallBold" style={{ color: C.text }} numberOfLines={1}>{account.name}</ThemedText>
-        <ThemedText type="small" style={{ color: C.textSecondary }}>{typeInfo?.label} · {account.currency}</ThemedText>
+
+      <View style={[hero.divider, { backgroundColor: C.accentFg + '30' }]} />
+
+      <View style={hero.stats}>
+        {[
+          { label: 'Actifs',   value: accounts.filter((a) => a.is_active).length },
+          { label: 'Total',    value: accounts.length },
+          { label: 'Devises',  value: balances.length },
+        ].map((item, i, arr) => (
+          <View key={item.label} style={{ flexDirection: 'row', alignItems: 'center', flex: 1, justifyContent: 'center' }}>
+            <View style={{ alignItems: 'center' }}>
+              <ThemedText style={[hero.statNum, { color: C.accentFg }]}>{item.value}</ThemedText>
+              <ThemedText style={[hero.statLabel, { color: C.accentFg + 'BB' }]}>{item.label}</ThemedText>
+            </View>
+            {i < arr.length - 1 && <View style={[hero.vDiv, { backgroundColor: C.accentFg + '30' }]} />}
+          </View>
+        ))}
       </View>
-      <View style={s.accountItemRight}>
-        <ThemedText type="smallBold" style={{ color: C.text }}>
-          {(account.balance / 100).toLocaleString('fr-FR')} {account.currency}
-        </ThemedText>
-        <View style={[s.statusBadge, { backgroundColor: account.is_active ? C.success + '20' : C.danger + '20' }]}>
-          <ThemedText style={[s.statusText, { color: account.is_active ? C.success : C.danger }]}>
-            {account.is_active ? 'Actif' : 'Inactif'}
-          </ThemedText>
+    </View>
+  );
+}
+
+// ─── Account card (Portfolio style) ──────────────────────────────────────────
+
+function AccountCard({ account }: { account: Account }) {
+  const C     = useColors();
+  const color = account.color ?? '#B5F23D';
+  const type  = ACCOUNT_TYPES.find((t) => t.value === account.type);
+  const inc   = account.income_this_month  ?? 0;
+  const exp   = account.expenses_this_month ?? 0;
+  const net   = inc - exp;
+
+  return (
+    <View style={[s.card, { backgroundColor: C.surface, borderColor: C.border }]}>
+      <View style={[s.cardStripe, { backgroundColor: color }]} />
+      <View style={s.cardBody}>
+        {/* Row 1: icon + name + status */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={[s.cardIcon, { backgroundColor: color + '22' }]}>
+            <Ionicons name={type?.icon ?? 'wallet-outline'} size={18} color={color} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <ThemedText style={{ color: C.text, fontWeight: '700', fontSize: 15 }} numberOfLines={1}>
+              {account.name}
+            </ThemedText>
+            <ThemedText style={{ fontSize: 11, color: C.textSecondary }}>
+              {type?.label} · {account.currency}
+            </ThemedText>
+          </View>
+          <View style={[s.statusPill, { backgroundColor: account.is_active ? '#22C55E18' : '#FF4D4D18' }]}>
+            <View style={[s.statusDot, { backgroundColor: account.is_active ? '#22C55E' : '#FF4D4D' }]} />
+            <ThemedText style={{ fontSize: 10, color: account.is_active ? '#22C55E' : '#FF4D4D', fontWeight: '600' }}>
+              {account.is_active ? 'Actif' : 'Inactif'}
+            </ThemedText>
+          </View>
+        </View>
+
+        {/* Balance */}
+        <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
+          <ThemedText style={[s.cardBalance, { color: C.text }]}>{fmt(account.balance / 100)}</ThemedText>
+          <ThemedText style={{ fontSize: 14, color: C.textSecondary, fontWeight: '600' }}>{account.currency}</ThemedText>
+        </View>
+
+        {/* Mini stats du mois */}
+        <View style={[s.cardStats, { backgroundColor: C.surfaceAlt, borderColor: C.border }]}>
+          <View style={s.cardStat}>
+            <Ionicons name="trending-up-outline" size={13} color="#22C55E" />
+            <ThemedText style={{ fontSize: 12, color: '#22C55E', fontWeight: '600' }}>+{fmt(inc / 100)}</ThemedText>
+          </View>
+          <View style={[s.cardStatDiv, { backgroundColor: C.border }]} />
+          <View style={s.cardStat}>
+            <Ionicons name="trending-down-outline" size={13} color="#FF4D4D" />
+            <ThemedText style={{ fontSize: 12, color: '#FF4D4D', fontWeight: '600' }}>-{fmt(exp / 100)}</ThemedText>
+          </View>
+          <View style={[s.cardStatDiv, { backgroundColor: C.border }]} />
+          <View style={s.cardStat}>
+            <Ionicons name="swap-horizontal-outline" size={13} color={net >= 0 ? '#22C55E' : '#FF4D4D'} />
+            <ThemedText style={{ fontSize: 12, color: net >= 0 ? '#22C55E' : '#FF4D4D', fontWeight: '600' }}>
+              {net >= 0 ? '+' : ''}{fmt(net / 100)}
+            </ThemedText>
+          </View>
         </View>
       </View>
     </View>
   );
 }
 
-// â”€â”€â”€ Create account modal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Group ────────────────────────────────────────────────────────────────────
 
-function CreateAccountModal({
-  visible, organisationId, onClose,
-}: { visible: boolean; organisationId: string; onClose: () => void }) {
+function AccountGroup({ type, accounts }: { type: typeof ACCOUNT_TYPES[0]; accounts: Account[] }) {
   const C = useColors();
-  const queryClient = useQueryClient();
-  const [name, setName]                 = useState('');
-  const [type, setType]                 = useState<AccountType>('bank');
-  const [currency, setCurrency]         = useState('XOF');
-  const [initialBalance, setInitialBalance] = useState('');
-  const [color, setColor]               = useState(ACCOUNT_COLORS[0]);
+  if (accounts.length === 0) return null;
+  const total    = accounts.reduce((sum, a) => sum + a.balance, 0);
+  const currency = accounts[0]?.currency ?? '';
 
-  const mutation = useMutation({
+  return (
+    <View style={{ gap: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: Spacing.four }}>
+        <View style={[s.groupIcon, { backgroundColor: C.surface, borderColor: C.border }]}>
+          <Ionicons name={type.icon} size={14} color={C.textSecondary} />
+        </View>
+        <ThemedText style={{ flex: 1, fontSize: 11, fontWeight: '700', color: C.textSecondary, letterSpacing: 0.8 }}>
+          {type.group.toUpperCase()}
+        </ThemedText>
+        <ThemedText style={{ fontSize: 13, fontWeight: '700', color: C.text }}>
+          {fmt(total / 100)} {currency}
+        </ThemedText>
+      </View>
+      <View style={{ gap: 10, paddingHorizontal: Spacing.four }}>
+        {accounts.map((a) => <AccountCard key={a.id} account={a} />)}
+      </View>
+    </View>
+  );
+}
+
+// ─── Create modal ─────────────────────────────────────────────────────────────
+
+function CreateAccountModal({ visible, organisationId, onClose }: {
+  visible: boolean; organisationId: string; onClose: () => void;
+}) {
+  const C  = useColors();
+  const qc = useQueryClient();
+  const [name, setName]     = useState('');
+  const [type, setType]     = useState<AccountType>('bank');
+  const [currency, setCurr] = useState('XOF');
+  const [initial, setInit]  = useState('');
+  const [color, setColor]   = useState(ACCT_COLORS[0]);
+
+  const mut = useMutation({
     mutationFn: async () => {
       const { data } = await api.post(`/v1/organisations/${organisationId}/accounts`, {
-        name, type, currency,
-        initial_balance: Math.round(parseFloat(initialBalance || '0') * 100),
-        color, is_active: true,
+        name, type, currency, color, is_active: true,
+        initial_balance: Math.round(parseFloat(initial || '0') * 100),
       });
       return data;
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['accounts', organisationId] });
-      onClose();
-      setName(''); setInitialBalance('');
+      qc.invalidateQueries({ queryKey: ['accounts', organisationId] });
+      onClose(); setName(''); setInit('');
     },
     onError: (e) => Alert.alert('Erreur', getErrorMessage(e)),
   });
@@ -102,135 +210,139 @@ function CreateAccountModal({
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
       <ModalView withKeyboard>
-          {/* Header */}
-          <View style={[s.modalHeader, { borderBottomColor: C.border }]}>
-            <ThemedText type="smallBold" style={{ color: C.text }}>Nouveau compte</ThemedText>
-            <TouchableOpacity onPress={onClose}>
-              <Ionicons name="chevron-back" size={24} color={C.accent} />
-            </TouchableOpacity>
+        <View style={[s.mHead, { borderBottomColor: C.border }]}>
+          <TouchableOpacity onPress={onClose}><Ionicons name="chevron-back" size={24} color={C.accent} /></TouchableOpacity>
+          <ThemedText style={{ fontSize: 17, fontWeight: '700', color: C.text }}>Nouveau compte</ThemedText>
+          <View style={{ width: 24 }} />
+        </View>
+        <ScrollView contentContainerStyle={s.mBody} keyboardShouldPersistTaps="handled">
+          <AuthInput label="Nom" placeholder="Ex: BCI Courant" value={name} onChangeText={setName} />
+
+          <View style={s.field}>
+            <ThemedText type="small" style={{ color: C.textSecondary }}>Type</ThemedText>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {ACCOUNT_TYPES.map((t) => (
+                <TouchableOpacity key={t.value} activeOpacity={0.75} style={{ flex: 1 }}
+                  onPress={() => setType(t.value)}>
+                  <View style={[s.typeChip, { borderColor: type === t.value ? C.accent : C.border, backgroundColor: type === t.value ? C.accent + '12' : C.surface }]}>
+                    <Ionicons name={t.icon} size={16} color={type === t.value ? C.accent : C.textSecondary} />
+                    <ThemedText style={{ fontSize: 11, color: type === t.value ? C.accent : C.textSecondary, fontWeight: '600' }}>{t.label}</ThemedText>
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </View>
           </View>
 
-          <ScrollView contentContainerStyle={s.modalBody} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-            <AuthInput label="Nom du compte" placeholder="Ex: Compte courant BCI" value={name} onChangeText={setName} />
-
-            {/* Type */}
-            <View style={s.fieldGroup}>
-              <ThemedText type="small" style={{ color: C.textSecondary }}>Type de compte</ThemedText>
-              <View style={s.typeRow}>
-                {ACCOUNT_TYPES.map((t) => (
-                  <TouchableOpacity key={t.value}
-                    style={[s.typeChip, { backgroundColor: C.surface, borderColor: type === t.value ? C.accent : C.border }]}
-                    onPress={() => setType(t.value)}>
-                    <Ionicons name={t.icon} size={18} color={type === t.value ? C.accent : C.textSecondary} />
-                    <ThemedText type="small" style={{ color: type === t.value ? C.accent : C.textSecondary }}>{t.label}</ThemedText>
-                  </TouchableOpacity>
-                ))}
-              </View>
+          <View style={s.field}>
+            <ThemedText type="small" style={{ color: C.textSecondary }}>Devise</ThemedText>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {CURRENCIES.map((c) => (
+                <TouchableOpacity key={c} activeOpacity={0.75}
+                  style={[s.chip, { borderColor: currency === c ? C.accent : C.border, backgroundColor: C.surface }]}
+                  onPress={() => setCurr(c)}>
+                  <ThemedText type="small" style={{ color: currency === c ? C.accent : C.textSecondary }}>{c}</ThemedText>
+                </TouchableOpacity>
+              ))}
             </View>
+          </View>
 
-            {/* Currency */}
-            <View style={s.fieldGroup}>
-              <ThemedText type="small" style={{ color: C.textSecondary }}>Devise</ThemedText>
-              <View style={s.currencyRow}>
-                {CURRENCIES.map((c) => (
-                  <TouchableOpacity key={c}
-                    style={[s.currencyChip, { backgroundColor: C.surface, borderColor: currency === c ? C.accent : C.border }]}
-                    onPress={() => setCurrency(c)}>
-                    <ThemedText type="small" style={{ color: currency === c ? C.accent : C.textSecondary }}>{c}</ThemedText>
-                  </TouchableOpacity>
-                ))}
-              </View>
+          <AuthInput label="Solde initial" placeholder="0" value={initial} onChangeText={setInit} keyboardType="decimal-pad" />
+
+          <View style={s.field}>
+            <ThemedText type="small" style={{ color: C.textSecondary }}>Couleur</ThemedText>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              {ACCT_COLORS.map((c) => (
+                <TouchableOpacity key={c} activeOpacity={0.75}
+                  style={[{ width: 30, height: 30, borderRadius: 15, backgroundColor: c }, color === c && { borderWidth: 3, borderColor: C.text }]}
+                  onPress={() => setColor(c)} />
+              ))}
             </View>
+          </View>
 
-            <AuthInput label="Solde initial" placeholder="0" value={initialBalance}
-              onChangeText={setInitialBalance} keyboardType="decimal-pad" />
-
-            {/* Color */}
-            <View style={s.fieldGroup}>
-              <ThemedText type="small" style={{ color: C.textSecondary }}>Couleur</ThemedText>
-              <View style={s.colorRow}>
-                {ACCOUNT_COLORS.map((c) => (
-                  <TouchableOpacity key={c}
-                    style={[s.colorDot, { backgroundColor: c }, color === c && { borderWidth: 3, borderColor: C.text }]}
-                    onPress={() => setColor(c)} />
-                ))}
-              </View>
-            </View>
-
-            <AuthButton title="Créer le compte" onPress={() => mutation.mutate()} loading={mutation.isPending} />
-          </ScrollView>
+          <AuthButton title="Créer le compte" onPress={() => mut.mutate()} loading={mut.isPending} />
+        </ScrollView>
       </ModalView>
     </Modal>
   );
 }
 
-// â”€â”€â”€ Screen â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Screen ───────────────────────────────────────────────────────────────────
 
 export default function AccountsScreen() {
-  const C = useColors();
-  const t = useTranslation();
+  const C  = useColors();
+  const qc = useQueryClient();
   const [showCreate, setShowCreate] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const { data: orgs = [], isLoading: orgsLoading } = useOrganisations();
-  const { selectedOrgId } = useOrgStore();
+  const { data: orgs = [] }     = useOrganisations();
+  const { selectedOrgId }       = useOrgStore();
   const currentOrg = orgs.find((o) => o.id === selectedOrgId) ?? orgs[0];
+  const { data: accounts = [], isLoading } = useAccounts(currentOrg?.id);
 
-  const { data: accounts = [], isLoading: accountsLoading } = useAccounts(currentOrg?.id);
-  const isLoading = orgsLoading || accountsLoading;
+  const grouped = ACCOUNT_TYPES.map((type) => ({
+    type, accounts: accounts.filter((a) => a.type === type.value),
+  }));
+
+  async function onRefresh() {
+    setRefreshing(true);
+    await qc.invalidateQueries({ queryKey: ['accounts', currentOrg?.id] });
+    setRefreshing(false);
+  }
 
   return (
-    <SafeAreaView style={[s.container, { backgroundColor: C.background }]} edges={['top', 'left', 'right']}>
-      {/* Top bar */}
-      <View style={[s.topBar, { borderBottomColor: C.border }]}>
-        <View>
-          <ThemedText style={[s.screenTitle, { color: C.text }]}>{t('accounts')}</ThemedText>
-          {currentOrg && (
-            <ThemedText type="small" style={{ color: C.textSecondary }}>{currentOrg.name}</ThemedText>
-          )}
-        </View>
-        {currentOrg && (
-          <TouchableOpacity style={[s.addBtn, { backgroundColor: C.accent }]} onPress={() => setShowCreate(true)}>
-            <Ionicons name="add" size={18} color={C.accentFg} />
-            <ThemedText style={[s.addBtnText, { color: C.accentFg }]}>Nouveau</ThemedText>
-          </TouchableOpacity>
-        )}
-      </View>
+    <SafeAreaView style={[{ flex: 1, backgroundColor: C.background }]} edges={['top', 'left', 'right']}>
+      <ScrollView
+        contentContainerStyle={{ gap: Spacing.four, paddingBottom: Spacing.six }}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={C.accent} colors={[C.accent]} />}>
 
-      {/* Content */}
-      {isLoading ? (
-        <View style={s.skeletonList}>
-          {[1, 2, 3].map((i) => (
-            <View key={i} style={[s.skeletonRow, { backgroundColor: C.surface, borderColor: C.border }]}>
-              <Skeleton width={44} height={44} borderRadius={13} />
-              <View style={{ flex: 1, gap: 8 }}>
-                <Skeleton width={140} height={13} />
-                <Skeleton width={90} height={11} />
-              </View>
-              <View style={{ gap: 6, alignItems: 'flex-end' }}>
-                <Skeleton width={80} height={13} />
-                <Skeleton width={40} height={10} />
-              </View>
-            </View>
-          ))}
-        </View>
-      ) : (
-        <ScrollView
-          contentContainerStyle={[s.list, { paddingBottom: Spacing.five }]}
-          showsVerticalScrollIndicator={false}>
-          {accounts.length === 0 && (
-            <View style={[s.emptyState, { backgroundColor: C.surface, borderColor: C.border }]}>
-              <View style={[s.emptyIcon, { backgroundColor: C.accent + '15' }]}>
-                <Ionicons name="wallet-outline" size={36} color={C.accent} />
-              </View>
-              <ThemedText type="smallBold" style={{ color: C.text }}>Aucun compte</ThemedText>
-              <ThemedText type="small" style={{ color: C.textSecondary, textAlign: 'center' }}>
-                Créez votre premier compte pour commencer à suivre vos finances.
-              </ThemedText>
-            </View>
+        {/* Header */}
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: Spacing.four, paddingTop: Spacing.two }}>
+          <ThemedText style={{ fontSize: 28, fontWeight: '800', color: C.text, letterSpacing: -0.5 }}>Mes Comptes</ThemedText>
+          {currentOrg && (
+            <TouchableOpacity style={[{ width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: C.accent }]} onPress={() => setShowCreate(true)}>
+              <Ionicons name="add" size={20} color={C.accentFg} />
+            </TouchableOpacity>
           )}
-          {accounts.map((acc) => <AccountItem key={acc.id} account={acc} />)}
-        </ScrollView>
-      )}
+        </View>
+
+        {/* Net Worth */}
+        <View style={{ paddingHorizontal: Spacing.four }}>
+          <NetWorthHero accounts={accounts} loading={isLoading} />
+        </View>
+
+        {/* Skeleton */}
+        {isLoading && (
+          <View style={{ paddingHorizontal: Spacing.four, gap: 12 }}>
+            {[1, 2].map((i) => (
+              <View key={i} style={[s.card, { backgroundColor: C.surface, borderColor: C.border, overflow: 'hidden' }]}>
+                <View style={{ height: 4, backgroundColor: C.border }} />
+                <View style={{ padding: 14, gap: 10 }}>
+                  <Skeleton width="55%" height={14} />
+                  <Skeleton width="40%" height={26} />
+                  <Skeleton width="100%" height={32} borderRadius={10} />
+                </View>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {/* Empty */}
+        {!isLoading && accounts.length === 0 && (
+          <View style={{ margin: Spacing.four, borderRadius: 20, padding: Spacing.five, alignItems: 'center', gap: Spacing.two, borderWidth: 1, backgroundColor: C.surface, borderColor: C.border }}>
+            <View style={{ width: 72, height: 72, borderRadius: 22, backgroundColor: C.accent + '15', alignItems: 'center', justifyContent: 'center', marginBottom: 4 }}>
+              <Ionicons name="wallet-outline" size={34} color={C.accent} />
+            </View>
+            <ThemedText type="smallBold" style={{ color: C.text }}>Aucun compte</ThemedText>
+            <ThemedText type="small" style={{ color: C.textSecondary, textAlign: 'center' }}>Ajoutez vos comptes pour suivre votre patrimoine.</ThemedText>
+          </View>
+        )}
+
+        {/* Grouped */}
+        {!isLoading && grouped.map(({ type, accounts: accs }) => (
+          <AccountGroup key={type.value} type={type} accounts={accs} />
+        ))}
+      </ScrollView>
 
       {currentOrg && (
         <CreateAccountModal visible={showCreate} organisationId={currentOrg.id} onClose={() => setShowCreate(false)} />
@@ -239,50 +351,38 @@ export default function AccountsScreen() {
   );
 }
 
-// â”€â”€â”€ Static layout styles â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-const s = StyleSheet.create({
-  container: { flex: 1 },
-  topBar: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingHorizontal: Spacing.four, paddingVertical: Spacing.three,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  screenTitle: { fontSize: 26, fontWeight: '700' },
-  addBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: Spacing.three, paddingVertical: Spacing.two, borderRadius: 12 },
-  addBtnText: { fontWeight: '700', fontSize: 14 },
-
-  skeletonList: { padding: Spacing.four, gap: Spacing.two },
-  skeletonRow: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 16, padding: Spacing.three, borderWidth: 1 },
-
-  list: { paddingHorizontal: Spacing.four, gap: Spacing.two, paddingTop: Spacing.two },
-  accountItem: {
-    borderRadius: 16, padding: Spacing.three,
-    flexDirection: 'row', alignItems: 'center',
-    borderLeftWidth: 3, borderWidth: 1, gap: Spacing.two,
-  },
-  accountItemIcon: { width: 44, height: 44, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  accountItemInfo: { flex: 1, gap: 3 },
-  accountItemRight: { alignItems: 'flex-end', gap: 4 },
-  statusBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8 },
-  statusText: { fontSize: 10, fontWeight: '600' },
-
-  emptyState: { borderRadius: 20, padding: Spacing.five, alignItems: 'center', gap: Spacing.two, borderWidth: 1, marginTop: Spacing.three },
-  emptyIcon: { width: 72, height: 72, borderRadius: 22, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
-
-  // Modal
-  modal: { flex: 1 },
-  modalHeader: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    padding: Spacing.four, borderBottomWidth: 1,
-  },
-  modalBody: { padding: Spacing.four, gap: Spacing.three },
-  fieldGroup: { gap: 8 },
-  typeRow: { flexDirection: 'row', gap: Spacing.two },
-  typeChip: { flex: 1, borderRadius: 12, paddingVertical: Spacing.two, paddingHorizontal: Spacing.two, alignItems: 'center', gap: 4, borderWidth: 1 },
-  currencyRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.two },
-  currencyChip: { borderRadius: 10, paddingVertical: 6, paddingHorizontal: 14, borderWidth: 1 },
-  colorRow: { flexDirection: 'row', gap: 12 },
-  colorDot: { width: 32, height: 32, borderRadius: 16 },
+// ─── Hero styles ──────────────────────────────────────────────────────────────
+const hero = StyleSheet.create({
+  card:    { borderRadius: 24, padding: Spacing.four, gap: Spacing.three },
+  top:     { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  label:   { fontSize: 13, fontWeight: '500' },
+  amount:  { fontSize: 34, fontWeight: '800', letterSpacing: -1, lineHeight: 40, includeFontPadding: false },
+  amountSm:{ fontSize: 20, fontWeight: '700' },
+  currency:{ fontSize: 16, fontWeight: '600' },
+  badge:   { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  divider: { height: 1 },
+  stats:   { flexDirection: 'row' },
+  statNum: { fontSize: 20, fontWeight: '700', textAlign: 'center' },
+  statLabel:{ fontSize: 11, textAlign: 'center' },
+  vDiv:    { width: 1, height: 30, marginHorizontal: Spacing.three },
 });
 
+// ─── Screen styles ────────────────────────────────────────────────────────────
+const s = StyleSheet.create({
+  card:        { borderRadius: 18, borderWidth: 1, overflow: 'hidden' },
+  cardStripe:  { height: 4 },
+  cardBody:    { padding: 14, gap: 10 },
+  cardIcon:    { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  statusPill:  { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
+  statusDot:   { width: 6, height: 6, borderRadius: 3 },
+  cardBalance: { fontSize: 26, fontWeight: '800', letterSpacing: -0.5, lineHeight: 32, includeFontPadding: false },
+  cardStats:   { flexDirection: 'row', alignItems: 'center', borderRadius: 12, padding: 10, borderWidth: 1 },
+  cardStat:    { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5 },
+  cardStatDiv: { width: 1, height: 18, marginHorizontal: 4 },
+  groupIcon:   { width: 26, height: 26, borderRadius: 8, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
+  mHead:       { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: Spacing.four, paddingVertical: Spacing.three, borderBottomWidth: 1 },
+  mBody:       { padding: Spacing.four, gap: Spacing.three, paddingBottom: Spacing.five },
+  field:       { gap: 8 },
+  typeChip:    { borderRadius: 12, padding: 10, alignItems: 'center', gap: 4, borderWidth: 1 },
+  chip:        { borderRadius: 10, paddingHorizontal: 14, paddingVertical: 8, borderWidth: 1 },
+});

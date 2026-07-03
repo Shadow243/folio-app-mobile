@@ -1,11 +1,15 @@
 import { Redirect, Stack } from 'expo-router';
 
 import { useColors } from '@/hooks/use-colors';
+import { useUserChannel } from '@/hooks/use-user-channel';
 import { useAuthStore } from '@/store/auth.store';
 
 export default function AppLayout() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const C = useColors();
+
+  // Abonnement temps réel permanent au canal de l'utilisateur pendant toute la session
+  useUserChannel();
 
   if (!isAuthenticated) {
     return <Redirect href="/(auth)" />;
@@ -19,6 +23,41 @@ export default function AppLayout() {
         animation: 'slide_from_right',
       }}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen
+        name="conversation/[id]"
+        options={{
+          headerShown: true,
+          headerStyle: { backgroundColor: C.background },
+          headerTintColor: C.text,
+          headerShadowVisible: false,
+          headerBackTitle: 'Retour',
+          animation: 'slide_from_right',
+        }}
+      />
+      <Stack.Screen
+        name="conversation/new"
+        options={{
+          headerShown: true,
+          title: 'Nouvelle discussion',
+          headerStyle: { backgroundColor: C.background },
+          headerTintColor: C.text,
+          headerShadowVisible: false,
+          headerBackTitle: 'Retour',
+          animation: 'slide_from_right',
+        }}
+      />
+      <Stack.Screen
+        name="conversation/create-poll"
+        options={{
+          headerShown: true,
+          title: 'Nouveau sondage',
+          headerStyle: { backgroundColor: C.background },
+          headerTintColor: C.text,
+          headerShadowVisible: false,
+          headerBackTitle: 'Retour',
+          animation: 'slide_from_right',
+        }}
+      />
       <Stack.Screen
         name="loan-detail"
         options={{

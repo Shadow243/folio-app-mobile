@@ -1,7 +1,8 @@
 import * as SecureStore from 'expo-secure-store';
 import { create } from 'zustand';
 
-import { setApiToken } from '@/lib/api';
+import { api, setApiToken } from '@/lib/api';
+import { reconnectEcho } from '@/lib/echo';
 import { Organisation, User } from '@/lib/types';
 
 const TOKEN_KEY = 'folio_auth_token';
@@ -34,11 +35,20 @@ export const useAuthStore = create<AuthState>((set) => ({
       const token = await SecureStore.getItemAsync(TOKEN_KEY);
       if (token) {
         setApiToken(token);
-        set({ token, isAuthenticated: true, isLoading: false });
-      } else {
-        set({ isLoading: false });
+        reconnectEcho();
+        set({ token, isAuthenticated: true });
+
+        // Le token seul ne suffit pas : sans le profil rechargé, `user` reste null après
+        // un simple redémarrage de l'app, ce qui casse toute logique basée sur son id
+        // (ex. distinguer "mes messages" des autres dans le chat).
+        try {
+          const { data } = await api.get<User>('/v1/auth/me');
+          set({ user: data });
+        } catch {
+          // Silencieux : l'app reste utilisable, `user` sera peuplé au prochain signIn
+        }
       }
-    } catch {
+    } finally {
       set({ isLoading: false });
     }
   },
@@ -46,12 +56,14 @@ export const useAuthStore = create<AuthState>((set) => ({
   signIn: async (token, user, organisation) => {
     await SecureStore.setItemAsync(TOKEN_KEY, token);
     setApiToken(token);
+    reconnectEcho();
     set({ token, user, organisation: organisation ?? null, isAuthenticated: true });
   },
 
   signOut: async () => {
     await SecureStore.deleteItemAsync(TOKEN_KEY);
     setApiToken(null);
+    reconnectEcho();
     set({ token: null, user: null, organisation: null, isAuthenticated: false });
   },
 

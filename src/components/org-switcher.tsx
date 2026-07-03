@@ -1,4 +1,4 @@
-import { Ionicons } from '@expo/vector-icons';
+﻿import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ModalView } from '@/components/modal-view';
 import { useState } from 'react';
@@ -12,17 +12,16 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-
 import { AuthButton, AuthInput } from '@/components/auth/auth-input';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useColors } from '@/hooks/use-colors';
+import { useOrganisations } from '@/hooks/use-organisations';
 import { api, getErrorMessage } from '@/lib/api';
 import { Organisation, OrganisationType } from '@/lib/types';
 import { useOrgStore } from '@/store/organisation.store';
 
-// â”€â”€â”€ Types â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// â"€â"€â"€ Types â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
 
 const ORG_TYPES: { value: OrganisationType; label: string; description: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { value: 'family',      label: 'Famille',      description: 'Gestion financière familiale',          icon: 'home-outline' },
@@ -36,7 +35,7 @@ const ORG_ICON: Record<OrganisationType, keyof typeof Ionicons.glyphMap> = {
   association: 'people-outline',
 };
 
-// â”€â”€â”€ Create org form â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// â"€â"€â"€ Create org form â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
 
 function CreateOrgForm({ onSuccess, onCancel }: { onSuccess: () => void; onCancel: () => void }) {
   const C = useColors();
@@ -104,7 +103,7 @@ function CreateOrgForm({ onSuccess, onCancel }: { onSuccess: () => void; onCance
   );
 }
 
-// â”€â”€â”€ Org switcher modal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// â"€â"€â"€ Org switcher modal â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
 
 interface OrgSwitcherProps {
   visible: boolean;
@@ -181,9 +180,39 @@ export function OrgSwitcher({ visible, organisations, onClose }: OrgSwitcherProp
   );
 }
 
-// â”€â”€â”€ Static layout styles â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Self-contained button that opens the modal ───────────────────────────────
+
+export function OrgSwitcherButton() {
+  const C = useColors();
+  const [visible, setVisible] = useState(false);
+  const { data: orgs = [] }   = useOrganisations();
+  const { selectedOrgId }     = useOrgStore();
+  const currentOrg = orgs.find((o) => o.id === selectedOrgId) ?? orgs[0];
+
+  if (!currentOrg) return null;
+
+  return (
+    <>
+      <TouchableOpacity
+        style={[s.pill, { backgroundColor: C.surface, borderColor: C.border }]}
+        onPress={() => setVisible(true)}
+        activeOpacity={0.75}>
+        <Ionicons name={ORG_ICON[currentOrg.type]} size={12} color={C.accent} />
+        <ThemedText style={{ fontSize: 12, color: C.textSecondary, fontWeight: '600' }} numberOfLines={1}>
+          {currentOrg.name}
+        </ThemedText>
+        <Ionicons name="chevron-down-outline" size={12} color={C.textSecondary} />
+      </TouchableOpacity>
+
+      <OrgSwitcher visible={visible} organisations={orgs} onClose={() => setVisible(false)} />
+    </>
+  );
+}
+
+// â"€â"€â"€ Static layout styles â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€â"€
 
 const s = StyleSheet.create({
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 8, borderWidth: 1, paddingHorizontal: 8, paddingVertical: 4 },
   sheet: { flex: 1, paddingHorizontal: Spacing.four },
   sheetHeader: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',

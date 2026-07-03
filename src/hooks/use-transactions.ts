@@ -15,6 +15,7 @@ function extractList<T>(response: unknown): T[] {
 export interface CreateTransactionPayload {
   account_id: string;
   to_account_id?: string;
+  project_id?: string;
   type: 'income' | 'expense' | 'transfer';
   amount: number;        // en centimes
   currency: string;
@@ -32,6 +33,19 @@ export function useTransactions(organisationId: string | undefined, accountId?: 
       return extractList<Transaction>(data);
     },
     enabled: !!organisationId,
+  });
+}
+
+export function useProjectTransactions(organisationId: string | undefined, projectId: string | undefined) {
+  return useQuery({
+    queryKey: ['transactions', organisationId, 'project', projectId],
+    queryFn: async () => {
+      const { data } = await api.get(
+        `/v1/organisations/${organisationId}/transactions?project_id=${projectId}`
+      );
+      return extractList<Transaction>(data);
+    },
+    enabled: !!organisationId && !!projectId,
   });
 }
 

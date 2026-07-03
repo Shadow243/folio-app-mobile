@@ -3,6 +3,7 @@ import { Tabs } from 'expo-router';
 import { Image } from 'react-native';
 
 import { useColors } from '@/hooks/use-colors';
+import { useConversations } from '@/hooks/use-conversations';
 import { useTranslation } from '@/lib/i18n';
 
 function TabIcon({ source, focused, C }: {
@@ -21,6 +22,8 @@ function TabIcon({ source, focused, C }: {
 export default function TabsLayout() {
   const C = useColors();
   const t = useTranslation();
+  const { data: conversations = [] } = useConversations();
+  const unreadCount = conversations.reduce((sum, c) => sum + c.unread_count, 0);
 
   return (
     <Tabs
@@ -33,10 +36,12 @@ export default function TabsLayout() {
           height: 60,
           paddingBottom: 8,
         },
-        tabBarActiveTintColor: C.accent,
+        tabBarActiveTintColor:   C.accent,
         tabBarInactiveTintColor: C.textSecondary,
-        tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
+        tabBarLabelStyle: { fontSize: 10, fontWeight: '600' },
       }}>
+
+      {/* 1. Accueil */}
       <Tabs.Screen
         name="index"
         options={{
@@ -46,15 +51,53 @@ export default function TabsLayout() {
           ),
         }}
       />
+
+      {/* 2. Chat */}
       <Tabs.Screen
-        name="accounts"
+        name="chat"
         options={{
-          title: t('accounts'),
+          title: 'Chat',
+          tabBarBadge: unreadCount > 0 ? (unreadCount > 9 ? '9+' : unreadCount) : undefined,
           tabBarIcon: ({ focused }) => (
-            <TabIcon source={require('@/assets/images/tabIcons/explore.png')} focused={focused} C={C} />
+            <Ionicons name="chatbubble-ellipses-outline" size={24} color={focused ? C.accent : C.textSecondary} />
           ),
         }}
       />
+
+      {/* 3. Agenda */}
+      <Tabs.Screen
+        name="agenda"
+        options={{
+          title: 'Agenda',
+          tabBarIcon: ({ focused }) => (
+            <Ionicons name="calendar-outline" size={24} color={focused ? C.accent : C.textSecondary} />
+          ),
+        }}
+      />
+
+      {/* 4. Finances (Budgets + Projets + Cotisations regroupés) */}
+      <Tabs.Screen
+        name="finances"
+        options={{
+          title: 'Finances',
+          tabBarIcon: ({ focused }) => (
+            <Ionicons name="bar-chart-outline" size={24} color={focused ? C.accent : C.textSecondary} />
+          ),
+        }}
+      />
+
+      {/* 5. Stats */}
+      <Tabs.Screen
+        name="stats"
+        options={{
+          title: 'Stats',
+          tabBarIcon: ({ focused }) => (
+            <Ionicons name="stats-chart-outline" size={24} color={focused ? C.accent : C.textSecondary} />
+          ),
+        }}
+      />
+
+      {/* 6. Prêts */}
       <Tabs.Screen
         name="loans"
         options={{
@@ -64,15 +107,14 @@ export default function TabsLayout() {
           ),
         }}
       />
-      <Tabs.Screen
-        name="settings"
-        options={{
-          title: t('settings'),
-          tabBarIcon: ({ focused }) => (
-            <Ionicons name="settings-outline" size={24} color={focused ? C.accent : C.textSecondary} />
-          ),
-        }}
-      />
+
+      {/* Écrans cachés (toujours dans le groupe, non affichés comme onglets) */}
+      {/* Paramètres : accessible via l'icône dans le header de l'écran d'accueil, plus de place dans la tab bar pour le Chat */}
+      <Tabs.Screen name="settings"      options={{ href: null }} />
+      <Tabs.Screen name="accounts"      options={{ href: null }} />
+      <Tabs.Screen name="budgets"       options={{ href: null }} />
+      <Tabs.Screen name="projects"      options={{ href: null }} />
+      <Tabs.Screen name="contributions" options={{ href: null }} />
     </Tabs>
   );
 }

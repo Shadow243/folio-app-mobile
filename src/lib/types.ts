@@ -121,6 +121,129 @@ export interface Loan {
   created_at: string;
 }
 
+export type BudgetPeriod = 'monthly' | 'weekly' | 'annual' | 'custom';
+export type BudgetStatus = 'safe' | 'warning' | 'over';
+
+export interface Budget {
+  id: string;
+  organisation_id: string;
+  name: string;
+  category: string;
+  amount: number;
+  currency: string;
+  period: BudgetPeriod;
+  period_label: string;
+  start_date: string | null;
+  end_date: string | null;
+  is_active: boolean;
+  alert_threshold: number;
+  description: string | null;
+  spent: number;
+  remaining: number;
+  progress_percent: number;
+  is_over_budget: boolean;
+  is_near_limit: boolean;
+  status: BudgetStatus;
+  created_at: string;
+}
+
+// ─── Chat ───────────────────────────────────────────────────────────────────
+
+export type ConversationType = 'direct' | 'group';
+export type ParticipantRole = 'owner' | 'member';
+export type InvitationStatus = 'invited' | 'active' | 'left';
+export type MessageType = 'text' | 'poll' | 'system';
+
+export interface ParticipantUserSummary {
+  id: string;
+  full_name: string;
+  avatar: string | null;
+}
+
+export interface ConversationParticipant {
+  id: string;
+  conversation_id: string;
+  user_id: string;
+  user?: ParticipantUserSummary;
+  conversation?: {
+    id: string;
+    type: ConversationType;
+    title: string | null;
+    avatar: string | null;
+    contribution_group_name?: string | null;
+    project_name?: string | null;
+  };
+  invited_by?: { id: string; full_name: string } | null;
+  role: ParticipantRole;
+  role_label: string;
+  invitation_status: InvitationStatus;
+  invitation_status_label: string;
+  invited_at: string | null;
+  joined_at: string | null;
+  left_at: string | null;
+  last_read_at: string | null;
+}
+
+export interface MessageReactionSummary {
+  emoji: string;
+  count: number;
+  reacted_by_me: boolean;
+}
+
+export interface PollOption {
+  id: string;
+  label: string;
+  position: number;
+  votes_count: number;
+  voted_by_me: boolean;
+}
+
+export interface Poll {
+  id: string;
+  message_id: string;
+  question: string;
+  allow_multiple: boolean;
+  is_closed: boolean;
+  closes_at: string | null;
+  created_by: string;
+  options: PollOption[];
+  total_votes: number;
+  created_at: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversation_id: string;
+  sender_id: string;
+  sender?: ParticipantUserSummary;
+  type: MessageType;
+  type_label: string;
+  body: string | null;
+  poll: Poll | null;
+  metadata: Record<string, unknown> | null;
+  reactions: MessageReactionSummary[];
+  edited_at: string | null;
+  created_at: string;
+}
+
+export interface Conversation {
+  id: string;
+  type: ConversationType;
+  type_label: string;
+  title: string | null;
+  avatar: string | null;
+  created_by: string;
+  contribution_group_id: string | null;
+  contribution_group: { id: string; name: string } | null;
+  project_id: string | null;
+  project: { id: string; name: string } | null;
+  participants?: ConversationParticipant[];
+  last_message: ChatMessage | null;
+  unread_count: number;
+  last_message_at: string | null;
+  created_at: string;
+}
+
 export interface ApiResponse<T> {
   data: T;
   message?: string;

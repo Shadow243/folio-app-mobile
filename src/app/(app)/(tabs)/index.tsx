@@ -370,7 +370,14 @@ export default function DashboardScreen() {
               </TouchableOpacity>
             )}
           </View>
-          <NotificationsBell />
+          <View style={s.headerActions}>
+            <NotificationsBell />
+            <TouchableOpacity
+              onPress={() => router.push('/(app)/settings')}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Ionicons name="settings-outline" size={24} color={C.textSecondary} />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Pending approvals banner (admin only) */}
@@ -481,6 +488,7 @@ export default function DashboardScreen() {
 const s = StyleSheet.create({
   container: { flex: 1 },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', paddingTop: Spacing.two },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.three },
   greeting: { fontSize: 13 },
   userName: { fontSize: 22, fontWeight: '700', letterSpacing: -0.3 },
   avatar: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },

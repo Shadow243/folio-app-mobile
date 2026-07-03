@@ -1,6 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import { useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Modal,
   ScrollView,
@@ -14,10 +16,19 @@ import { AuthButton, AuthInput } from '@/components/auth/auth-input';
 import { ModalView } from '@/components/modal-view';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
+
+// Catégories partagées avec les budgets
+export const TRANSACTION_CATEGORIES = [
+  'Alimentation', 'Transport', 'Santé', 'Éducation',
+  'Logement', 'Loisirs', 'Services', 'Salaires',
+  'Investissement', 'Remboursement', 'Autre',
+];
 import { useColors } from '@/hooks/use-colors';
 import { useTranslation } from '@/lib/i18n';
-import { getErrorMessage } from '@/lib/api';
+import { api, getErrorMessage } from '@/lib/api';
 import { useSubmitTransaction } from '@/hooks/use-transactions';
+import { useAppSettings } from '@/hooks/use-app-settings';
+import { useProjects } from '@/hooks/use-projects';
 import { Account, TransactionType } from '@/lib/types';
 
 type TxType = TransactionType;
@@ -40,22 +51,98 @@ interface Props {
   organisationId: string;
   accounts: Account[];
   defaultType?: TxType;
+  defaultProjectId?: string;
 }
 
-export function AddTransactionModal({ visible, onClose, organisationId, accounts, defaultType = 'income' }: Props) {
+export function AddTransactionModal({ visible, onClose, organisationId, accounts, defaultType = 'income', defaultProjectId }: Props) {
   const C = useColors();
   const t = useTranslation();
   const submit = useSubmitTransaction(organisationId);
+  const { data: settings } = useAppSettings();
+  const { data: projects = [] } = useProjects(organisationId);
+  const CATEGORIES = settings?.transaction_categories ?? TRANSACTION_CATEGORIES;
+  const CURRENCIES  = settings?.currencies.map((c) => c.code) ?? ['XOF', 'XAF', 'EUR', 'USD'];
 
   const [type, setType]           = useState<TxType>(defaultType);
   const [amount, setAmount]       = useState('');
   const [accountId, setAccountId] = useState(accounts[0]?.id ?? '');
   const [toAccountId, setToAccId] = useState('');
+  const [projectId, setProjectId] = useState<string | undefined>(defaultProjectId);
   const [category, setCategory]   = useState('');
   const [description, setDesc]    = useState('');
+  const [scanning, setScanning]   = useState(false);
+
+  const activeProjects = projects.filter((p) => !p.is_completed);
 
   const activeAccounts = accounts.filter((a) => a.is_active);
   const selectedAccount = activeAccounts.find((a) => a.id === accountId);
+
+  async function handleScan() {
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) {
+      // Essayer la caméra
+      const camPerm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!camPerm.granted) {
+        Alert.alert('Permission requise', "Autorisez l'accès à la caméra ou aux photos.");
+        return;
+      }
+    }
+
+    // Proposer caméra ou galerie
+    Alert.alert('Scanner un reçu', 'Choisissez la source', [
+      {
+        text: 'Caméra',
+        onPress: async () => {
+          const result = await ImagePicker.launchCameraAsync({
+            quality: 0.7, base64: true, allowsEditing: true,
+          });
+          if (!result.canceled && result.assets[0]) {
+            await processOcrImage(result.assets[0]);
+          }
+        },
+      },
+      {
+        text: 'Galerie',
+        onPress: async () => {
+          const result = await ImagePicker.launchImageLibraryAsync({
+            quality: 0.7, base64: true, allowsEditing: true,
+          });
+          if (!result.canceled && result.assets[0]) {
+            await processOcrImage(result.assets[0]);
+          }
+        },
+      },
+      { text: 'Annuler', style: 'cancel' },
+    ]);
+  }
+
+  async function processOcrImage(asset: ImagePicker.ImagePickerAsset) {
+    if (!asset.base64) {
+      Alert.alert('Erreur', "Impossible de lire l'image.");
+      return;
+    }
+    setScanning(true);
+    try {
+      const mime = asset.mimeType ?? 'image/jpeg';
+      const base64 = `data:${mime};base64,${asset.base64}`;
+      const { data } = await api.post('/v1/ocr/receipt', { image: base64 });
+
+      // Pré-remplir le formulaire
+      if (data.amount != null) setAmount(String(data.amount));
+      if (data.category) setCategory(data.category);
+      if (data.description) setDesc(data.description);
+      if (data.merchant && !data.description) setDesc(data.merchant);
+
+      Alert.alert(
+        'Reçu analysé ✓',
+        `Montant: ${data.amount ?? '?'} ${data.currency ?? ''}\nCommerçant: ${data.merchant ?? '?'}\nCatégorie: ${data.category ?? '?'}\n\nVérifiez et complétez si nécessaire.`,
+      );
+    } catch (e) {
+      Alert.alert('OCR échoué', getErrorMessage(e));
+    } finally {
+      setScanning(false);
+    }
+  }
 
   async function handleSubmit() {
     if (!amount || parseFloat(amount) <= 0) {
@@ -75,6 +162,7 @@ export function AddTransactionModal({ visible, onClose, organisationId, accounts
       await submit.mutateAsync({
         account_id:    accountId,
         to_account_id: type === 'transfer' ? toAccountId : undefined,
+        project_id:    type !== 'transfer' ? projectId : undefined,
         type,
         amount:        Math.round(parseFloat(amount) * 100),
         currency:      selectedAccount?.currency ?? 'XOF',
@@ -82,7 +170,7 @@ export function AddTransactionModal({ visible, onClose, organisationId, accounts
         description:   description.trim() || undefined,
       });
       onClose();
-      setAmount(''); setCategory(''); setDesc('');
+      setAmount(''); setCategory(''); setDesc(''); setProjectId(defaultProjectId);
     } catch (e) {
       Alert.alert(t('error'), getErrorMessage(e));
     }
@@ -104,7 +192,15 @@ export function AddTransactionModal({ visible, onClose, organisationId, accounts
               <Ionicons name="chevron-back" size={24} color={C.accent} />
             </TouchableOpacity>
             <ThemedText style={[s.title, { color: C.text }]}>Nouvelle transaction</ThemedText>
-            <View style={{ width: 22 }} />
+            {/* Bouton OCR */}
+            <TouchableOpacity
+              style={[s.scanBtn, { backgroundColor: C.accent + '18', borderColor: C.accent + '40' }]}
+              onPress={handleScan} disabled={scanning} activeOpacity={0.75}>
+              {scanning
+                ? <ActivityIndicator size="small" color={C.accent} />
+                : <Ionicons name="scan-outline" size={20} color={C.accent} />
+              }
+            </TouchableOpacity>
           </View>
 
           <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -164,6 +260,27 @@ export function AddTransactionModal({ visible, onClose, organisationId, accounts
               </View>
             </View>
 
+            {/* Projet (income / expense seulement) */}
+            {type !== 'transfer' && activeProjects.length > 0 && (
+              <View style={s.fieldGroup}>
+                <ThemedText type="small" style={{ color: C.textSecondary }}>Projet (optionnel)</ThemedText>
+                <View style={s.accountList}>
+                  {activeProjects.map((p) => {
+                    const col = p.color ?? C.accent;
+                    const active = projectId === p.id;
+                    return (
+                      <TouchableOpacity key={p.id} activeOpacity={0.75}
+                        style={[s.accountChip, { borderColor: active ? col : C.border, backgroundColor: active ? col + '18' : C.surface }]}
+                        onPress={() => setProjectId(active ? undefined : p.id)}>
+                        <Ionicons name={p.icon as any} size={12} color={active ? col : C.textSecondary} />
+                        <ThemedText type="small" style={{ color: active ? col : C.textSecondary }}>{p.name}</ThemedText>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            )}
+
             {/* Destination (transfer only) */}
             {type === 'transfer' && (
               <View style={s.fieldGroup}>
@@ -182,7 +299,38 @@ export function AddTransactionModal({ visible, onClose, organisationId, accounts
               </View>
             )}
 
-            <AuthInput label="Catégorie (optionnel)" placeholder="Ex: Alimentation, Transport..." value={category} onChangeText={setCategory} />
+            {/* Catégorie — chips synchronisés avec les budgets */}
+            <View style={s.categoryGroup}>
+              <ThemedText type="small" style={{ color: C.textSecondary }}>Catégorie (optionnel)</ThemedText>
+              <View style={s.categoryChips}>
+                {TRANSACTION_CATEGORIES.map((cat) => {
+                  const active = category === cat;
+                  return (
+                    <TouchableOpacity
+                      key={cat}
+                      activeOpacity={0.75}
+                      style={[
+                        s.categoryChip,
+                        {
+                          backgroundColor: active ? typeColor(type) + '18' : C.surface,
+                          borderColor: active ? typeColor(type) : C.border,
+                        },
+                      ]}
+                      onPress={() => setCategory(active ? '' : cat)}>
+                      <ThemedText
+                        style={{
+                          fontSize: 12,
+                          fontWeight: active ? '700' : '500',
+                          color: active ? typeColor(type) : C.textSecondary,
+                        }}>
+                        {cat}
+                      </ThemedText>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+
             <AuthInput label="Description (optionnel)" placeholder="Note sur la transaction..." value={description} onChangeText={setDesc} multiline />
 
             <AuthButton title="Enregistrer" onPress={handleSubmit} loading={submit.isPending} />
@@ -202,6 +350,11 @@ export function AddTransactionModal({ visible, onClose, organisationId, accounts
 
 const s = StyleSheet.create({
   sheet: { flex: 1 },
+  scanBtn: {
+    width: 36, height: 36, borderRadius: 10,
+    alignItems: 'center', justifyContent: 'center',
+    borderWidth: 1,
+  },
   header: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
     paddingHorizontal: Spacing.four, paddingVertical: Spacing.three,
@@ -230,6 +383,14 @@ const s = StyleSheet.create({
   infoBanner: {
     flexDirection: 'row', alignItems: 'flex-start', gap: 8,
     borderRadius: 12, padding: Spacing.two, borderWidth: 1,
+  },
+
+  // Category chips
+  categoryGroup: { gap: 8 },
+  categoryChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  categoryChip: {
+    borderRadius: 20, paddingHorizontal: 12, paddingVertical: 7,
+    borderWidth: 1,
   },
 });
 
