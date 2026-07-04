@@ -382,7 +382,7 @@ export default function SettingsScreen() {
   const C = useColors();
   const signOut = useAuthStore((s) => s.signOut);
   const user    = useAuthStore((s) => s.user);
-  const { language, theme } = useSettingsStore();
+  const { language, theme, autoDownloadImages, setAutoDownloadImages } = useSettingsStore();
   const { data: fresh, isLoading } = useCurrentUser();
   const displayUser = fresh ?? user;
 
@@ -488,6 +488,25 @@ export default function SettingsScreen() {
           <SettingsCard>
             <SettingsRow C={C} icon="contrast-outline" label={t('theme')} value={THEME_LABEL[theme]} onPress={() => setShowTheme(true)} />
             <SettingsRow C={C} icon="language-outline" label={t('language')} value={LANG_LABEL[language]} onPress={() => setShowLang(true)} />
+          </SettingsCard>
+        </View>
+
+        {/* Chat */}
+        <View style={styles.section}>
+          <ThemedText style={[styles.sectionLabel, { color: C.textTertiary }]}>CHAT</ThemedText>
+          <SettingsCard>
+            <SettingsRow
+              C={C}
+              icon="image-outline"
+              label="Téléchargement auto des images"
+              right={
+                <Switch
+                  value={autoDownloadImages}
+                  onValueChange={setAutoDownloadImages}
+                  trackColor={{ true: C.accent }}
+                />
+              }
+            />
           </SettingsCard>
         </View>
 

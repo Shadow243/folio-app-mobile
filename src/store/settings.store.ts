@@ -8,10 +8,13 @@ export type AppTheme = 'dark' | 'light' | 'system';
 interface SettingsState {
   language: AppLanguage;
   theme: AppTheme;
+  /** Télécharger automatiquement les images du chat (sinon, appui manuel pour économiser les données). */
+  autoDownloadImages: boolean;
   isLoaded: boolean;
   loadSettings: () => Promise<void>;
   setLanguage: (lang: AppLanguage) => void;
   setTheme: (theme: AppTheme) => void;
+  setAutoDownloadImages: (value: boolean) => void;
 }
 
 const SETTINGS_KEY = 'folio_settings';
@@ -27,6 +30,7 @@ function applyTheme(theme: AppTheme) {
 export const useSettingsStore = create<SettingsState>((set, get) => ({
   language: 'fr',
   theme: 'dark',
+  autoDownloadImages: false,
   isLoaded: false,
 
   loadSettings: async () => {
@@ -36,8 +40,9 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         const saved = JSON.parse(raw) as Partial<SettingsState>;
         const theme = (saved.theme ?? 'dark') as AppTheme;
         const language = (saved.language ?? 'fr') as AppLanguage;
+        const autoDownloadImages = saved.autoDownloadImages ?? false;
         applyTheme(theme);
-        set({ theme, language, isLoaded: true });
+        set({ theme, language, autoDownloadImages, isLoaded: true });
         return;
       }
     } catch {}
@@ -46,14 +51,20 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   setLanguage: (language) => {
     set({ language });
-    const { theme } = get();
-    SecureStore.setItemAsync(SETTINGS_KEY, JSON.stringify({ theme, language })).catch(() => {});
+    const { theme, autoDownloadImages } = get();
+    SecureStore.setItemAsync(SETTINGS_KEY, JSON.stringify({ theme, language, autoDownloadImages })).catch(() => {});
   },
 
   setTheme: (theme) => {
     applyTheme(theme);
     set({ theme });
-    const { language } = get();
-    SecureStore.setItemAsync(SETTINGS_KEY, JSON.stringify({ theme, language })).catch(() => {});
+    const { language, autoDownloadImages } = get();
+    SecureStore.setItemAsync(SETTINGS_KEY, JSON.stringify({ theme, language, autoDownloadImages })).catch(() => {});
+  },
+
+  setAutoDownloadImages: (autoDownloadImages) => {
+    set({ autoDownloadImages });
+    const { theme, language } = get();
+    SecureStore.setItemAsync(SETTINGS_KEY, JSON.stringify({ theme, language, autoDownloadImages })).catch(() => {});
   },
 }));

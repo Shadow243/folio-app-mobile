@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Modal, Pressable, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { Pressable, StyleSheet, TouchableOpacity, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
@@ -14,8 +14,19 @@ interface AttachmentMenuProps {
   onShare: () => void;
 }
 
+/**
+ * Superposition simple (pas un <Modal> natif) : un vrai Modal présenterait une fenêtre
+ * native distincte, ce qui entre en conflit avec la présentation du picker photo/document
+ * (lui-même un Modal natif) déclenchée juste après — la seconde présentation échoue alors
+ * silencieusement (aucune erreur JS, car bloqué côté natif). Une simple vue superposée
+ * n'a pas ce problème : elle se ferme immédiatement, sans rien "présenter" nativement.
+ */
 export function AttachmentMenu({ visible, onClose, onPickImage, onPickDocument, onCreatePoll, onShare }: AttachmentMenuProps) {
   const C = useColors();
+
+  if (!visible) {
+    return null;
+  }
 
   const options: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void }[] = [
     { icon: 'image-outline', label: 'Photo', onPress: onPickImage },
@@ -25,40 +36,41 @@ export function AttachmentMenu({ visible, onClose, onPickImage, onPickDocument, 
   ];
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={s.backdrop} onPress={onClose}>
-        <Pressable style={[s.sheet, { backgroundColor: C.surface }]} onPress={(e) => e.stopPropagation()}>
-          <View style={[s.handle, { backgroundColor: C.border }]} />
+    <Pressable style={s.backdrop} onPress={onClose}>
+      <Pressable style={[s.sheet, { backgroundColor: C.surface }]} onPress={(e) => e.stopPropagation()}>
+        <View style={[s.handle, { backgroundColor: C.border }]} />
 
-          {options.map((opt) => (
-            <TouchableOpacity
-              key={opt.label}
-              style={s.item}
-              activeOpacity={0.7}
-              onPress={() => {
-                onClose();
-                // Laisser l'animation de fermeture du Modal se terminer avant de présenter un
-                // second Modal natif (image/document picker) : les présenter en même temps
-                // fait planter le picker natif sur certaines plateformes.
-                setTimeout(opt.onPress, 300);
-              }}>
-              <View style={[s.iconWrap, { backgroundColor: C.accent + '15' }]}>
-                <Ionicons name={opt.icon} size={20} color={C.accent} />
-              </View>
-              <ThemedText style={{ color: C.text, fontSize: 15, fontWeight: '600' }}>{opt.label}</ThemedText>
-            </TouchableOpacity>
-          ))}
-        </Pressable>
+        {options.map((opt) => (
+          <TouchableOpacity
+            key={opt.label}
+            style={s.item}
+            activeOpacity={0.7}
+            onPress={() => {
+              onClose();
+              opt.onPress();
+            }}>
+            <View style={[s.iconWrap, { backgroundColor: C.accent + '15' }]}>
+              <Ionicons name={opt.icon} size={20} color={C.accent} />
+            </View>
+            <ThemedText style={{ color: C.text, fontSize: 15, fontWeight: '600' }}>{opt.label}</ThemedText>
+          </TouchableOpacity>
+        ))}
       </Pressable>
-    </Modal>
+    </Pressable>
   );
 }
 
 const s = StyleSheet.create({
   backdrop: {
-    flex: 1,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     backgroundColor: 'rgba(0,0,0,0.4)',
     justifyContent: 'flex-end',
+    zIndex: 1000,
+    elevation: 20,
   },
   sheet: {
     borderTopLeftRadius: 24,

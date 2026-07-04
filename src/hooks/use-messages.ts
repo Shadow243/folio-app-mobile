@@ -32,6 +32,23 @@ export function flattenMessagePages(pages: ChatMessage[][] | undefined): ChatMes
   return [...pages].reverse().flat();
 }
 
+/** Même logique de résumé que MessageResource::buildReplyPreview côté serveur, pour
+    l'aperçu optimiste affiché avant confirmation. */
+export function buildReplyPreviewText(message: ChatMessage): string {
+  if (message.is_deleted) return 'Message supprimé';
+
+  switch (message.type) {
+    case 'poll':
+      return `📊 ${message.poll?.question ?? 'Sondage'}`;
+    case 'attachment':
+      return message.attachment?.kind === 'image' ? '📷 Photo' : `📎 ${message.attachment?.filename ?? 'Document'}`;
+    case 'share':
+      return `🔗 ${message.share?.name ?? 'Partage'}`;
+    default:
+      return (message.body ?? '').slice(0, 80);
+  }
+}
+
 interface SendTextPayload {
   body: string;
 }
@@ -63,60 +80,115 @@ interface SendSharePayload {
   };
 }
 
-type SendMessagePayload = SendTextPayload | SendPollPayload | SendAttachmentPayload | SendSharePayload;
+type SendMessagePayload = (SendTextPayload | SendPollPayload | SendAttachmentPayload | SendSharePayload) & {
+  reply_to_message_id?: string;
+};
+
+/** Ajouté en interne pour permettre un "retry" qui remplace le message en échec plutôt que
+    d'en créer un nouveau, et pour construire l'aperçu de citation optimiste. */
+type SendMessageInput = SendMessagePayload & { _retryId?: string; _replyToPreview?: ChatMessage };
 
 export function useSendMessage(conversationId: string) {
   const qc = useQueryClient();
   const me = useAuthStore((s) => s.user);
 
   return useMutation({
-    mutationFn: async (payload: SendMessagePayload) => {
-      const { data } = await api.post(`/v1/conversations/${conversationId}/messages`, payload);
+    mutationFn: async (payload: SendMessageInput) => {
+      const { _retryId, _replyToPreview, ...body } = payload;
+      // Une pièce jointe encodée en base64 peut peser plusieurs Mo et dépasser largement
+      // le timeout par défaut (15s) sur une connexion mobile lente ; on l'assouplit ici
+      // uniquement pour l'envoi de message, sans affecter les autres requêtes de l'app.
+      const timeout = 'type' in body && body.type === 'attachment' ? 60000 : undefined;
+      const { data } = await api.post(`/v1/conversations/${conversationId}/messages`, body, { timeout });
       return data as ChatMessage;
     },
     onMutate: async (payload) => {
-      // Sondages / pièces jointes / partages : pas d'aperçu optimiste fiable (données
-      // construites côté serveur, ou upload potentiellement long), on se contente de
-      // l'aller-retour réseau normal pour ces cas.
-      if ('type' in payload && payload.type !== undefined) {
+      // Sondages / partages : pas d'aperçu optimiste fiable (données construites côté
+      // serveur), on se contente de l'aller-retour réseau normal pour ces cas. Le texte et
+      // les pièces jointes (photo avec loader façon WhatsApp) ont un aperçu optimiste.
+      if ('type' in payload && payload.type !== undefined && payload.type !== 'attachment') {
         return {};
       }
 
       await qc.cancelQueries({ queryKey: ['messages', conversationId] });
       const previous = qc.getQueryData<MessagesData>(['messages', conversationId]);
-      const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const tempId = payload._retryId ?? `temp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+      const isAttachment = 'type' in payload && payload.type === 'attachment';
 
       const optimisticMessage: ChatMessage = {
         id: tempId,
         conversation_id: conversationId,
         sender_id: me?.id ?? '',
         sender: me ? { id: me.id, full_name: me.full_name, avatar: me.avatar } : undefined,
-        type: 'text',
-        type_label: 'Texte',
-        body: (payload as SendTextPayload).body,
+        type: isAttachment ? 'attachment' : 'text',
+        type_label: isAttachment ? 'Pièce jointe' : 'Texte',
+        body: isAttachment ? null : (payload as SendTextPayload).body,
         poll: null,
-        attachment: null,
+        attachment: isAttachment
+          ? {
+              // La data-URI base64 sert directement d'aperçu local le temps de l'envoi :
+              // <Image> l'affiche sans requête réseau, pas besoin d'attendre l'URL serveur.
+              kind: (payload as SendAttachmentPayload).attachment.kind,
+              url: (payload as SendAttachmentPayload).attachment.data,
+              filename: (payload as SendAttachmentPayload).attachment.filename,
+              mime: null,
+              size: null,
+            }
+          : null,
         share: null,
+        // Sur un retry, on ne redonne pas forcément le message original complet : on retombe
+        // alors sur la citation déjà affichée par le message en échec qu'on remplace.
+        reply_to: payload._replyToPreview
+          ? {
+              id: payload._replyToPreview.id,
+              sender_name: payload._replyToPreview.sender?.full_name ?? null,
+              type: payload._replyToPreview.type,
+              preview: buildReplyPreviewText(payload._replyToPreview),
+            }
+          : (previous?.pages.flat().find((m) => m.id === tempId)?.reply_to ?? null),
         metadata: null,
         reactions: [],
         edited_at: null,
         created_at: new Date().toISOString(),
         pending: true,
+        failed: false,
       };
 
       qc.setQueryData<MessagesData>(['messages', conversationId], (old) => {
         if (!old) return { pages: [[optimisticMessage]], pageParams: [undefined] };
         const pages = [...old.pages];
-        pages[0] = [...pages[0], optimisticMessage];
+        const alreadyPresent = pages[0].some((m) => m.id === tempId);
+        pages[0] = alreadyPresent
+          ? pages[0].map((m) => (m.id === tempId ? optimisticMessage : m))
+          : [...pages[0], optimisticMessage];
         return { ...old, pages };
       });
 
       return { previous, tempId };
     },
     onError: (_err, _payload, context) => {
-      if (context?.previous) {
-        qc.setQueryData(['messages', conversationId], context.previous);
+      const tempId = context?.tempId;
+
+      // Sondage/partage (pas d'aperçu optimiste) : rien à afficher en échec, on annule juste.
+      if (!tempId) {
+        if (context?.previous) {
+          qc.setQueryData(['messages', conversationId], context.previous);
+        }
+        return;
       }
+
+      // Texte/pièce jointe : garder le message visible mais le marquer en échec (comme
+      // Telegram), plutôt que de le faire disparaître — l'utilisateur peut le retenter.
+      qc.setQueryData<MessagesData>(['messages', conversationId], (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          pages: old.pages.map((page) =>
+            page.map((m) => (m.id === tempId ? { ...m, pending: false, failed: true } : m))
+          ),
+        };
+      });
     },
     onSuccess: (data, _payload, context) => {
       qc.setQueryData<MessagesData>(['messages', conversationId], (old) => {
@@ -138,6 +210,24 @@ export function useSendMessage(conversationId: string) {
   });
 }
 
+export function useEditMessage(conversationId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ messageId, body }: { messageId: string; body: string }) => {
+      const { data } = await api.patch(`/v1/conversations/${conversationId}/messages/${messageId}`, { body });
+      return data as ChatMessage;
+    },
+    onSuccess: (data) => {
+      qc.setQueryData<MessagesData>(['messages', conversationId], (old) => {
+        if (!old) return old;
+        return { ...old, pages: old.pages.map((page) => page.map((m) => (m.id === data.id ? data : m))) };
+      });
+    },
+  });
+}
+
+/** "Supprimer pour tout le monde" : réservé à l'expéditeur, transforme le message en
+    tombeau pour tous les participants (géré côté serveur). */
 export function useDeleteMessage(conversationId: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -145,6 +235,23 @@ export function useDeleteMessage(conversationId: string) {
       await api.delete(`/v1/conversations/${conversationId}/messages/${messageId}`);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['messages', conversationId] }),
+  });
+}
+
+/** "Supprimer pour moi" : masque le message uniquement dans ma vue, sans affecter les
+    autres participants ni laisser de tombeau visible pour eux. */
+export function useDeleteMessageForMe(conversationId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (messageId: string) => {
+      await api.delete(`/v1/conversations/${conversationId}/messages/${messageId}/mine`);
+    },
+    onSuccess: (_data, messageId) => {
+      qc.setQueryData<MessagesData>(['messages', conversationId], (old) => {
+        if (!old) return old;
+        return { ...old, pages: old.pages.map((page) => page.filter((m) => m.id !== messageId)) };
+      });
+    },
   });
 }
 

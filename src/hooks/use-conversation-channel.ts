@@ -43,6 +43,19 @@ export function useConversationChannel(conversationId: string | undefined) {
       qc.invalidateQueries({ queryKey: ['conversations'] });
     });
 
+    // Couvre à la fois l'édition d'un message et la "suppression pour tout le monde"
+    // (qui, côté serveur, renvoie le même message rendu en tombeau) : dans les deux cas on
+    // remplace simplement l'entrée existante par la version à jour.
+    channel.listen('.message.updated', (message: ChatMessage) => {
+      qc.setQueryData<MessagesData>(['messages', conversationId], (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          pages: old.pages.map((page) => page.map((m) => (m.id === message.id ? message : m))),
+        };
+      });
+    });
+
     channel.listen('.message.reaction.updated', (payload: ReactionUpdatedPayload) => {
       qc.setQueryData<MessagesData>(['messages', conversationId], (old) => {
         if (!old) return old;

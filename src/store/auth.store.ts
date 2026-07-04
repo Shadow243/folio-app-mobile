@@ -41,12 +41,15 @@ export const useAuthStore = create<AuthState>((set) => ({
         // Le token seul ne suffit pas : sans le profil rechargé, `user` reste null après
         // un simple redémarrage de l'app, ce qui casse toute logique basée sur son id
         // (ex. distinguer "mes messages" des autres dans le chat).
-        try {
-          const { data } = await api.get<User>('/v1/auth/me');
-          set({ user: data });
-        } catch {
-          // Silencieux : l'app reste utilisable, `user` sera peuplé au prochain signIn
-        }
+        // Volontairement PAS awaité : ce fetch réseau ne doit pas retarder la fin du
+        // splash screen (chaque requête peut prendre plusieurs secondes sur un tunnel
+        // ngrok gratuit) — l'app s'affiche tout de suite et `user` se peuple dès que
+        // la réponse arrive.
+        api.get<User>('/v1/auth/me')
+          .then(({ data }) => set({ user: data }))
+          .catch(() => {
+            // Silencieux : l'app reste utilisable, `user` sera peuplé au prochain signIn
+          });
       }
     } finally {
       set({ isLoading: false });

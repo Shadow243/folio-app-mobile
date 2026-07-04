@@ -232,6 +232,13 @@ export interface MessageShare {
   target_amount?: number | null;
 }
 
+export interface MessageReplyPreview {
+  id: string;
+  sender_name: string | null;
+  type: MessageType;
+  preview: string;
+}
+
 export interface ChatMessage {
   id: string;
   conversation_id: string;
@@ -239,16 +246,20 @@ export interface ChatMessage {
   sender?: ParticipantUserSummary;
   type: MessageType;
   type_label: string;
+  is_deleted?: boolean;
   body: string | null;
   poll: Poll | null;
   attachment: MessageAttachment | null;
   share: MessageShare | null;
+  reply_to?: MessageReplyPreview | null;
   metadata: Record<string, unknown> | null;
   reactions: MessageReactionSummary[];
   edited_at: string | null;
   created_at: string;
   /** Vrai uniquement côté client, tant que l'envoi optimiste n'a pas été confirmé par le serveur. */
   pending?: boolean;
+  /** Vrai uniquement côté client, si l'envoi optimiste a échoué (permet un "réessayer"). */
+  failed?: boolean;
 }
 
 export interface Conversation {

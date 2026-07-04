@@ -28,10 +28,14 @@ export function useUserSearch(query: string) {
     queryFn: async () => {
       if (query.trim().length < 2) return [];
       const { data } = await api.get(`/v1/users/search?q=${encodeURIComponent(query)}`);
-      return data as UserSearchResult[];
+      // Défensif : si la réponse n'est pas un tableau JSON propre (page d'interstitiel
+      // ngrok, erreur HTML, etc.), ne jamais renvoyer autre chose qu'un tableau vide
+      // plutôt que de faire planter le composant sur un `.map` en aval.
+      return Array.isArray(data) ? (data as UserSearchResult[]) : [];
     },
     enabled: query.trim().length >= 2,
     staleTime: 10_000,
+    retry: false,
   });
 }
 
